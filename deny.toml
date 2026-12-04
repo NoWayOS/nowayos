@@ -51,8 +51,8 @@ exceptions = [
     # outside house list - signed off 2026-10-01 for every repo:
     # Unicode-3.0, in unicode-ident's "(MIT OR Apache-2.0) AND Unicode-3.0".
     # Build time only: proc-macro2 reaches it from curve25519-dalek-derive
-    # (curve25519-dalek's x86_64 SIMD back end, never built for a PD) and
-    # zeroize_derive, both through nowayos-tls-crypto.
+    # (curve25519-dalek's x86_64 SIMD back end, never built for a PD),
+    # through nowayos-tls-crypto.
     { crate = "unicode-ident", allow = ["Unicode-3.0"] },
 ]
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Signature verification for certificates and the handshake's
 //! CertificateVerify: ECDSA on P-256 and P-384 (`p256`/`p384` 0.14), RSA
-//! PKCS#1 v1.5 and PSS (`rsa` 0.9), Ed25519 (`ed25519-dalek` 2) - the set,
+//! PKCS#1 v1.5 and PSS (`rsa` 0.9), Ed25519 (`ed25519-dalek` 3) - the set,
 //! and the mapping from TLS signature schemes, of rustls's own providers.
 //!
 //! Each algorithm takes what rustls-webpki hands it: the public key as the
