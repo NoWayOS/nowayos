@@ -15,6 +15,13 @@
 //! every rule, and that it refuses exactly what `nowayos_ipc::decode_exact`
 //! refuses.
 //!
+//! And for a signer, which decodes what a signature covers before there is
+//! one: [`ManifestContents::from_signed_bytes`],
+//! [`DeploymentContents::from_signed_bytes`] and
+//! [`TrustListContents::from_signed_bytes`], given any byte string up to one
+//! byte longer than the signed bytes, never panic, and accept only exactly
+//! the signed length.
+//!
 //! Every loop the decoders run is over a whole array or a constant range,
 //! never over a slice whose length depends on the input, so Kani unrolls
 //! each one exactly; each proof's bound covers its longest: 96 bytes
@@ -33,7 +40,10 @@ use crate::manifest::{
 };
 use crate::state::{self, StateRecord};
 use crate::trust_list::RECORD_LEN;
-use crate::{CheckIn, Chunk, Deployment, Manifest, TrustList};
+use crate::{
+    CheckIn, Chunk, Deployment, DeploymentContents, Manifest, ManifestContents, TrustList,
+    TrustListContents, deployment, trust_list,
+};
 
 /// Any byte string of at most this many bytes: a whole record, short of it,
 /// and one byte past it.
@@ -158,4 +168,38 @@ fn deployment_any_input() {
         }
         Err(_) => {}
     }
+}
+
+/// Any input up to one byte past a manifest's signed bytes: the signer's
+/// decoder returns, and accepts only exactly the signed length.
+#[kani::proof]
+#[kani::unwind(34)]
+fn manifest_signed_bytes_any_input() {
+    const INPUT_LEN: usize = manifest::SIGNED_LEN + 1;
+    let buf: [u8; INPUT_LEN] = kani::any();
+    let len: usize = kani::any_where(|len: &usize| *len <= INPUT_LEN);
+    let decoded = ManifestContents::from_signed_bytes(&buf[..len]);
+    assert!(decoded.is_err() || len == manifest::SIGNED_LEN);
+}
+
+/// The same of a deployment record's signed bytes.
+#[kani::proof]
+#[kani::unwind(34)]
+fn deployment_signed_bytes_any_input() {
+    const INPUT_LEN: usize = deployment::SIGNED_LEN + 1;
+    let buf: [u8; INPUT_LEN] = kani::any();
+    let len: usize = kani::any_where(|len: &usize| *len <= INPUT_LEN);
+    let decoded = DeploymentContents::from_signed_bytes(&buf[..len]);
+    assert!(decoded.is_err() || len == deployment::SIGNED_LEN);
+}
+
+/// The same of a trust list's signed bytes.
+#[kani::proof]
+#[kani::unwind(100)]
+fn trust_list_signed_bytes_any_input() {
+    const INPUT_LEN: usize = trust_list::SIGNED_LEN + 1;
+    let buf: [u8; INPUT_LEN] = kani::any();
+    let len: usize = kani::any_where(|len: &usize| *len <= INPUT_LEN);
+    let decoded = TrustListContents::from_signed_bytes(&buf[..len]);
+    assert!(decoded.is_err() || len == trust_list::SIGNED_LEN);
 }

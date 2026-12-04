@@ -340,6 +340,21 @@ impl DeploymentContents {
         out
     }
 
+    /// Decodes `bytes` - copied out of shared memory first - as exactly the
+    /// bytes a signature over a deployment record covers ([`SIGNED_LEN`] of them): the
+    /// record's header, then these fields, as [`Self::signed_bytes`] gives
+    /// them. For a signer, which is shown a deployment record before it has a
+    /// signature: what it decodes is, byte for byte, what it signs.
+    ///
+    /// # Errors
+    ///
+    /// The first problem found, as the module documentation lists them;
+    /// a whole record, signature and all, is refused for its trailing
+    /// bytes.
+    pub fn from_signed_bytes(bytes: &[u8]) -> Result<Self, DeploymentError> {
+        record::decode_signed::<Deployment, _, _>(bytes, SIGNED_LEN, Self::read)
+    }
+
     fn read(input: &mut Reader<'_>) -> Result<Self, DeploymentError> {
         let fields = input.read_array()?;
         check_contents(&fields)?;

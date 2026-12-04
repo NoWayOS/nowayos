@@ -63,4 +63,5 @@ configuration.
   change signs it off (`git commit -s`).
 - Say in the pull request that an assistant helped, and with what.
 - Test data is synthetic. No secrets, keys or credentials, not even test keys:
-  a test makes its keys at run time.
+  a test makes its keys at run time. A published test vector's private key
+  stays out too: the test reads it from the RFC's text (`make rfc-vectors`).

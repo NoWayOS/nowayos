@@ -175,6 +175,16 @@ fuzz_target!(|data: &[u8]| {
     check_header(record);
     let kept = check_decode::<Manifest>(record);
     let decoded = Manifest::decode(record);
+    // The signer's decoder, over the bytes a signature would cover: what it
+    // accepts signs as exactly those bytes, and it accepts whatever the
+    // whole record's decoder found good there.
+    let signed = ManifestContents::from_signed_bytes(record.get(..SIGNED_LEN).unwrap_or(record));
+    if let Ok(contents) = &signed {
+        assert_eq!(contents.signed_bytes().get(..), record.get(..SIGNED_LEN));
+    }
+    if let Ok(whole) = &decoded {
+        assert_eq!(signed.as_ref().ok(), Some(whole.contents()));
+    }
     assert_eq!(
         decoded.clone().map_err(ManifestError::to_decode_error),
         decode_exact::<Manifest>(record),

@@ -20,8 +20,14 @@
 //! Each is a fixed-size `nowayos-ipc` [`Message`] of its own kind and layout
 //! version, unused bytes zero; a record that is malformed, truncated, of
 //! another version or kind, or not zero where it must be, is refused with a
-//! typed error, never a panic. Making the key and signing come with the
-//! security PD itself, which needs the entropy PD's seeds.
+//! typed error, never a panic.
+//!
+//! **Another key, for another job.** A key PD also signs bytes a client
+//! puts in a region it reads - a release record, a checkpoint - hashing
+//! them itself: [`call`] is its interface, and [`signer`] the signing. A
+//! key that signs bytes a client chose could sign a `CertificateVerify`
+//! input too, so the device's key above is never one of those: a system
+//! gives each job a key of its own.
 //!
 //! Pure logic: no heap, no `unsafe`, no panics; arithmetic is checked.
 //! Provisional: the first cut of these records.
@@ -29,8 +35,10 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod call;
 #[cfg(kani)]
 mod proofs;
+pub mod signer;
 
 use core::fmt;
 

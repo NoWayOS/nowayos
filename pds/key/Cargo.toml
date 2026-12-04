@@ -1,0 +1,38 @@
+[package]
+name = "nowayos-key"
+description = "in QEMU: the key PD; makes its keys from its own generator, keeps them in a memory region no other PD maps, and signs - ECDSA P-256 over SHA-256 - the bytes it reads and hashes itself from a client's region, with the keys that client is granted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A library, so that a product system can run the key PD from a program of
+# its own (wrapping `init` with its clients and their keys), and the program
+# NoWayOS's systems run.
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nowayos-key"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+nowayos-bounded.workspace = true
+# `FrameMemory`: writing bytes into a region.
+nowayos-display.workspace = true
+# The PD's generator: seeded once, to make the keys, then forgotten.
+nowayos-entropy.workspace = true
+nowayos-region.workspace = true
+nowayos-seed.workspace = true
+# The calls it serves, and the signing.
+nowayos-signing.workspace = true
+sel4-microkit.workspace = true
+
+[lints]
+workspace = true

@@ -7,10 +7,17 @@
 //! client's form - 64 spaces, the client's context string, a zero byte,
 //! then a 32- or 48-byte transcript hash, which it returns.
 //!
+//! And the key PD's calls: a request read from any label and any words
+//! never panics, and is a request only with its own label and number of
+//! words; and a span, for any offset, length and region size, never
+//! overflows, and when given lies wholly inside the region and holds
+//! exactly the length asked for, which is not 0.
+//!
 //! Compiled only by Kani (`cfg(kani)`); `make kani` runs them.
 
 use nowayos_ipc::{Message, decode, encode, encoded_len};
 
+use crate::call::{Call, MAX_WORDS, PUBLIC_KEY, Refused, Request, SIGN, span};
 use crate::{
     CLIENT_CONTEXT, INPUT_MAX, KeyCode, PADDING_LEN, PREFIX_LEN, SignAnswer, SignRequest, recognise,
 };
@@ -64,5 +71,55 @@ fn the_recogniser_accepts_only_the_client_form() {
         assert!(&input[PADDING_LEN..PREFIX_LEN - 1] == CLIENT_CONTEXT);
         assert!(input[PREFIX_LEN - 1] == 0);
         assert!(hash.as_bytes() == &input[PREFIX_LEN..]);
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_key_call_from_any_label_and_words() {
+    let label: u64 = kani::any();
+    let count: usize = kani::any();
+    let words: [u64; MAX_WORDS] = kani::any();
+    let call = Call::received(label, count, |index| words[index]);
+    match call.request() {
+        Ok(Request::Sign { key, offset, len }) => {
+            assert!(label == SIGN && count == 3);
+            assert!(key == words[0] && offset == words[1] && len == words[2]);
+        }
+        Ok(Request::PublicKey { key }) => {
+            assert!(label == PUBLIC_KEY && count == 1);
+            assert!(key == words[0]);
+        }
+        Err(Refused::BadLength) => assert!(label == SIGN || label == PUBLIC_KEY),
+        Err(refused) => {
+            assert!(refused == Refused::UnknownRequest);
+            assert!(label != SIGN && label != PUBLIC_KEY);
+        }
+    }
+}
+
+#[kani::proof]
+fn a_span_lies_inside_its_region() {
+    let offset: u64 = kani::any();
+    let len: u64 = kani::any();
+    let region: usize = kani::any();
+    match span(offset, len, region) {
+        Ok(span) => {
+            assert!(len != 0);
+            assert!(span.start as u64 == offset);
+            assert!(span.start < span.end && span.end <= region);
+            assert!((span.end - span.start) as u64 == len);
+        }
+        Err(Refused::NothingToSign) => assert!(len == 0),
+        Err(refused) => {
+            assert!(refused == Refused::OutOfRegion);
+            assert!(len != 0);
+            // Nothing inside the region was refused.
+            assert!(
+                offset
+                    .checked_add(len)
+                    .is_none_or(|end| end > region as u64)
+            );
+        }
     }
 }
