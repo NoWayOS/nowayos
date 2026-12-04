@@ -1,0 +1,45 @@
+# Everything systems/key-test.system grants, one fact per line.
+# tools/check-system fails the build if the system description grants anything
+# not listed here, or lists anything it does not grant, and checks the map
+# rights again in the kernel objects the Microkit tool generates (format: see
+# tools/check-system). A change here is a security change: call it out in the
+# pull request.
+
+# The kind of system, and each PD's role (tools/grant-rules.toml).
+system test
+role entropy entropy
+role key security
+role key_test test
+
+# The entropy PD runs above the PD it seeds; the key PD above the PD that
+# calls it.
+pd entropy priority=200 budget=1000 period=1000
+pd key priority=150 budget=1000 period=1000
+pd key_test priority=100 budget=1000 period=1000
+
+# The random source: the page the board file names rng, transport 8's
+# interrupt and the request queue's DMA region, in the entropy PD only.
+device entropy rng rw
+irq entropy rng 56
+map entropy rng_requests rw
+paddr entropy rng_requests
+
+# The seed ring, one way: the entropy PD writes the seeds and reads the key
+# PD's index; the key PD reads the seeds and writes its index.
+map entropy seed_ring rw
+map entropy seed_ring_control r
+map key seed_ring r
+map key seed_ring_control rw
+
+# The keys' memory: the key PD's alone (check-system's rule 17).
+map key keys rw
+
+# The bytes to sign: the client writes them, the key PD only reads them.
+map key_test to_sign rw
+map key to_sign r
+
+# The entropy PD and the key PD notify each other: a seed waits; a seed was
+# taken. The client calls the key PD, and neither notifies the other.
+channel entropy key
+channel key_test key notify=none
+call key_test key

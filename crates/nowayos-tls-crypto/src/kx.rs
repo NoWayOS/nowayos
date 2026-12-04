@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Key exchange: X25519 (`x25519-dalek` 2) and P-256 ECDH (`p256` 0.13),
+//! Key exchange: X25519 (`x25519-dalek` 3) and P-256 ECDH (`p256` 0.13),
 //! each ephemeral private key drawn from the caller's random source.
 
 use alloc::boxed::Box;

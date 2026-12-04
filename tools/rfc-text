@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Fetches an RFC's text for a test that reads its test vectors.
+
+    rfc-text --rfc NUMBER --sha256 HEX --out FILE
+
+Some test vectors include a private key - RFC 6979's, for deterministic
+ECDSA - and no key is ever in this repository, not even a published one. So
+a test that needs such vectors reads them from the RFC's own text, which
+this tool fetches from the RFC Editor (https://www.rfc-editor.org/rfc/) into
+the build folder, never the tree, and accepts only if its SHA-256 is the one
+given: RFCs never change once published, so the hash pins the text.
+
+A file already at FILE with that hash is kept, and nothing is fetched. The
+text is written only once its hash is right, so FILE never holds anything
+else.
+
+Exit status: 0 FILE holds the RFC's text; 1 it could not be fetched, or is
+not the text the hash names; 2 usage error. Python standard library only.
+"""
+
+import argparse
+import hashlib
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+SOURCE = "https://www.rfc-editor.org/rfc/rfc{number}.txt"
+# RFCs are plain text of a few hundred kilobytes: more is not one.
+MOST = 4 * 1024 * 1024
+TIMEOUT = 60
+
+
+def sha256_of(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def kept(path, wanted):
+    """Whether `path` already holds the text `wanted` names."""
+    try:
+        with open(path, "rb") as handle:
+            return sha256_of(handle.read(MOST + 1)) == wanted
+    except OSError:
+        return False
+
+
+def fetch(url):
+    """The bytes at `url`, or raises OSError."""
+    request = urllib.request.Request(url, headers={"User-Agent": "rfc-text"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
+        data = reply.read(MOST + 1)
+    if len(data) > MOST:
+        raise OSError(f"more than {MOST} bytes: not an RFC's text")
+    return data
+
+
+def main(argv=None, fetch=fetch):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--rfc", required=True, type=int, help="the RFC's number")
+    parser.add_argument("--sha256", required=True, help="the SHA-256 of its text, in hexadecimal")
+    parser.add_argument("--out", required=True, help="where its text goes: a build folder, never the tree")
+    args = parser.parse_args(argv)
+    wanted = args.sha256.lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", wanted) or args.rfc <= 0:
+        parser.error("--sha256 is 64 hexadecimal digits, and --rfc a positive number")
+    if kept(args.out, wanted):
+        print(f"rfc-text: {args.out} is RFC {args.rfc}'s text (sha256 {wanted[:12]}...), kept")
+        return 0
+    url = SOURCE.format(number=args.rfc)
+    try:
+        data = fetch(url)
+    except (OSError, urllib.error.URLError) as err:
+        print(f"rfc-text: FAIL - cannot fetch {url}: {err}", file=sys.stderr)
+        return 1
+    found = sha256_of(data)
+    if found != wanted:
+        print(f"rfc-text: FAIL - {url} has sha256 {found}, not {wanted}: nothing written", file=sys.stderr)
+        return 1
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    partial = args.out + ".part"
+    with open(partial, "wb") as handle:
+        handle.write(data)
+    os.replace(partial, args.out)
+    print(f"rfc-text: fetched RFC {args.rfc} to {args.out} (sha256 {wanted[:12]}...)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

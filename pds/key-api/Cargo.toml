@@ -1,0 +1,21 @@
+[package]
+name = "nowayos-key-api"
+description = "The key PD's interface from inside a client PD: a signature over bytes in the client's region, which the key PD hashes itself, and a key's public half, each by protected procedure call"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+# The calls' words, and what a reply holds.
+nowayos-signing.workspace = true
+sel4-microkit.workspace = true
+
+[lints]
+workspace = true

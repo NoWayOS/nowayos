@@ -46,18 +46,20 @@ nowayos-ui = { path = "crates/nowayos-ui" }
 # provider of its own: nowayos-tls-crypto is the provider.
 rustls = { version = "=0.23.46", default-features = false }
 # BSD-3-Clause - Ed25519, in nowayos-tls-crypto's provider and for the
-# loopback test server's raw public key.
-ed25519-dalek = { version = "2.2.0", default-features = false }
+# loopback test server's raw public key. 3.0.0, with x25519-dalek 3.0.0
+# there, is on curve25519-dalek 5.1.0: RUSTSEC-2026-0620, a wrong scalar
+# multiplication in its AVX-512 back end, is fixed from that release.
+ed25519-dalek = { version = "3.0.0", default-features = false }
 # MIT OR Apache-2.0 - rendering substrate. Its built-in bitmap
 # fonts, which nowayos-render-eg keeps for bring-up and debug screens only
 # (product themes draw from the glyph atlases), come from
 # public-domain X.Org fonts: outside the house list, signed off as interim.
 embedded-graphics = "0.8.2"
 # Apache-2.0 OR MIT - RustCrypto's NIST P-256 curve and ECDSA, for
-# nowayos-signature only. Default features off:
+# nowayos-signature, which only verifies, and nowayos-signing, which signs
+# in a key PD (RFC 6979 nonces: no randomness). Default features off:
 # no `std`, `alloc`, `getrandom`, `pem` or precomputed tables. Its `ecdsa`
-# feature compiles signing (RFC 6979) too - p256 has no verify-only feature -
-# though nowayos-signature only verifies. What it brings: ecdsa,
+# feature compiles both - p256 has no verify-only feature. What it brings: ecdsa,
 # elliptic-curve, primeorder, primefield, crypto-bigint, ff, group, wnaf,
 # sec1, der, const-oid, base16ct, rfc6979, hmac, signature, digest,
 # crypto-common, block-buffer, hybrid-array, typenum, ctutils, cmov, cpubits,

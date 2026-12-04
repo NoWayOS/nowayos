@@ -1,0 +1,52 @@
+# Lines tools/qemu-test must see, in this order, as whole serial lines.
+# In QEMU: the key PD makes its keys from one seed, before its client runs
+# (it runs above it). The client's signature from key 0, over bytes the key
+# PD read and hashed itself, verifies with nowayos-signature against the
+# public key the key PD gives; the same bytes give the same signature; one
+# byte changed in the region gives another, over the changed bytes only.
+# Then each thing the client must be refused, with the key PD's count of
+# that refusal: a key not granted to it (three times), bytes not all in its
+# region (twice), no bytes, a request the key PD does not have - a digest
+# handed over - and one of the wrong shape.
+NOWAYOS: entropy: starting
+NOWAYOS: entropy: start-up tests passed over the first 1024 bytes, which were discarded
+NOWAYOS: entropy: seed ring 0 full: 4 seeds
+NOWAYOS: key: starting
+NOWAYOS: key: 2 key(s) made from its own generator, since forgotten, and kept in its key region
+NOWAYOS: key-test: starting
+NOWAYOS: key-test: key 0's public half is a point on P-256
+NOWAYOS: key: channel 1: signed 52 byte(s) of its region with key 0
+NOWAYOS: key-test: key 0's signature over its bytes verifies
+NOWAYOS: key: channel 1: signed 52 byte(s) of its region with key 0
+NOWAYOS: key-test: the same bytes signed again: the same signature
+NOWAYOS: key: channel 1: signed 52 byte(s) of its region with key 0
+NOWAYOS: key-test: one byte changed in its region: another signature, over the changed bytes only
+NOWAYOS: key: channel 1: refused: a key not granted to this client; 1 so far
+NOWAYOS: key-test: key 1, not granted to it: refused: a key not granted to this client
+NOWAYOS: key: channel 1: refused: a key not granted to this client; 2 so far
+NOWAYOS: key-test: key 1's public half: refused: a key not granted to this client
+NOWAYOS: key: channel 1: refused: a key not granted to this client; 3 so far
+NOWAYOS: key-test: a key no PD has: refused: a key not granted to this client
+NOWAYOS: key: channel 1: refused: bytes not all inside the client's region; 1 so far
+NOWAYOS: key-test: bytes past the end of its region: refused: bytes not all inside the client's region
+NOWAYOS: key: channel 1: refused: bytes not all inside the client's region; 2 so far
+NOWAYOS: key-test: an offset and length that overflow: refused: bytes not all inside the client's region
+NOWAYOS: key: channel 1: refused: no bytes to sign; 1 so far
+NOWAYOS: key-test: no bytes: refused: no bytes to sign
+NOWAYOS: key: channel 1: refused: no such request; 1 so far
+NOWAYOS: key-test: a digest to sign: refused: no such request
+NOWAYOS: key: channel 1: refused: the wrong number of words; 1 so far
+NOWAYOS: key-test: a signature asked for with two words: refused: the wrong number of words
+NOWAYOS: key-test: done
+
+# Output that fails the test at once if it appears anywhere (substring match),
+# including in the second after the last line above: a fault reported by the
+# Microkit monitor, a kernel error message, a panic, a PD giving up, a failed
+# health test, a refused seed or a key PD with no seed.
+!MON|ERROR
+!seL4(CPU
+!panicked
+!gave up
+!health test failed
+!a seed refused
+!no seed on its ring

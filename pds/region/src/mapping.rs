@@ -4,7 +4,8 @@
 //!
 //! Three things here need `unsafe`:
 //!
-//! 1. **The patched symbols** (`patched_table!`). The Microkit tool writes
+//! 1. **The patched symbols** (`patched_table!`): the sixteen read-write and
+//!    sixteen read-only regions', and the key region's. The Microkit tool writes
 //!    each mapping's virtual address and size into symbols named by the
 //!    system description (`setvar_vaddr`, `setvar_size`). They are defined
 //!    here with `export_name`, which fixes their names, and, on the seL4
@@ -111,7 +112,7 @@ impl Patched {
 /// table of them. See the module documentation for why the attributes are
 /// needed and why they are sound.
 macro_rules! patched_table {
-    ($table:ident: $([$vaddr:ident = $vaddr_symbol:literal, $size:ident = $size_symbol:literal]),* $(,)?) => {
+    ($table:ident[$len:expr]: $([$vaddr:ident = $vaddr_symbol:literal, $size:ident = $size_symbol:literal]),* $(,)?) => {
         $(
             #[unsafe(export_name = $vaddr_symbol)]
             #[cfg_attr(target_os = "none", unsafe(link_section = ".data"))]
@@ -122,13 +123,13 @@ macro_rules! patched_table {
             static $size: AtomicUsize = AtomicUsize::new(0);
         )*
 
-        static $table: [Patched; REGIONS_PER_KIND] = [
+        static $table: [Patched; $len] = [
             $(Patched::new(&$vaddr, $vaddr_symbol, &$size, $size_symbol)),*
         ];
     };
 }
 
-patched_table!(RW_SYMBOLS:
+patched_table!(RW_SYMBOLS[REGIONS_PER_KIND]:
     [RW0_VADDR = "nowayos_rw_region_0_vaddr", RW0_SIZE = "nowayos_rw_region_0_size"],
     [RW1_VADDR = "nowayos_rw_region_1_vaddr", RW1_SIZE = "nowayos_rw_region_1_size"],
     [RW2_VADDR = "nowayos_rw_region_2_vaddr", RW2_SIZE = "nowayos_rw_region_2_size"],
@@ -147,7 +148,7 @@ patched_table!(RW_SYMBOLS:
     [RW15_VADDR = "nowayos_rw_region_15_vaddr", RW15_SIZE = "nowayos_rw_region_15_size"],
 );
 
-patched_table!(RO_SYMBOLS:
+patched_table!(RO_SYMBOLS[REGIONS_PER_KIND]:
     [RO0_VADDR = "nowayos_ro_region_0_vaddr", RO0_SIZE = "nowayos_ro_region_0_size"],
     [RO1_VADDR = "nowayos_ro_region_1_vaddr", RO1_SIZE = "nowayos_ro_region_1_size"],
     [RO2_VADDR = "nowayos_ro_region_2_vaddr", RO2_SIZE = "nowayos_ro_region_2_size"],
@@ -164,6 +165,13 @@ patched_table!(RO_SYMBOLS:
     [RO13_VADDR = "nowayos_ro_region_13_vaddr", RO13_SIZE = "nowayos_ro_region_13_size"],
     [RO14_VADDR = "nowayos_ro_region_14_vaddr", RO14_SIZE = "nowayos_ro_region_14_size"],
     [RO15_VADDR = "nowayos_ro_region_15_vaddr", RO15_SIZE = "nowayos_ro_region_15_size"],
+);
+
+// The region a key PD keeps its private keys in: a pair of its own, not one
+// of the sixteen, so that the name says what the memory holds and
+// tools/check-system can hold it to that PD alone (its rule 17).
+patched_table!(KEY_SYMBOLS[1]:
+    [KEYS_VADDR = "nowayos_key_region_vaddr", KEYS_SIZE = "nowayos_key_region_size"],
 );
 
 fn symbols<A: Access>() -> &'static [Patched; REGIONS_PER_KIND] {
@@ -272,6 +280,11 @@ impl<A: Access> Region<A> {
         let patched = symbols::<A>()
             .get(index)
             .ok_or(RegionError::NoSuchRegion { index })?;
+        Self::from_patched(patched)
+    }
+
+    /// Binds the region `patched` names, once.
+    fn from_patched(patched: &Patched) -> Result<Self, RegionError> {
         let vaddr = patched.vaddr.load(Ordering::Relaxed);
         if vaddr == 0 {
             return Err(RegionError::NotMapped {
@@ -344,6 +357,14 @@ impl<A: Access> Region<A> {
     }
 }
 
+impl Region<ReadWrite> {
+    /// Binds the key region from its patched symbols. It can be bound once.
+    pub(crate) fn take_keys() -> Result<Self, RegionError> {
+        let [patched] = &KEY_SYMBOLS;
+        Self::from_patched(patched)
+    }
+}
+
 impl<A: Access> Region<A> {
     /// Views the whole region as atomic bytes, consuming it, so a region is
     /// only ever viewed through one layout.
@@ -408,7 +429,9 @@ pub(crate) mod testing {
     //! Stand-ins for what the Microkit tool does: pages of memory, and
     //! patching the symbols.
 
-    use super::{Access, AtomicU8, AtomicUsize, Ordering, PhantomData, Region, symbols};
+    use super::{
+        Access, AtomicU8, AtomicUsize, KEY_SYMBOLS, Ordering, PhantomData, Region, symbols,
+    };
 
     /// Size of a test page, and of the smallest Microkit memory region.
     pub(crate) const PAGE: usize = 4096;
@@ -517,5 +540,15 @@ pub(crate) mod testing {
             patched.size.store(size.min(PAGE), Ordering::Relaxed);
             patched.taken.store(false, Ordering::Relaxed);
         }
+    }
+
+    /// Patches the key region likewise.
+    pub(crate) fn patch_keys(page: Option<&'static TestPage>, size: usize) {
+        let [patched] = &KEY_SYMBOLS;
+        patched
+            .vaddr
+            .store(page.map_or(0, TestPage::vaddr), Ordering::Relaxed);
+        patched.size.store(size.min(PAGE), Ordering::Relaxed);
+        patched.taken.store(false, Ordering::Relaxed);
     }
 }
