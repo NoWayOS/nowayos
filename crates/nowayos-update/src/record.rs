@@ -18,29 +18,7 @@ where
     M: Message,
     E: From<DecodeError>,
 {
-    let header = Header::parse(bytes)?;
-    if header.kind != M::KIND {
-        return Err(DecodeError::WrongKind {
-            expected: M::KIND,
-            found: header.kind,
-        }
-        .into());
-    }
-    if header.version != M::VERSION {
-        return Err(DecodeError::UnsupportedVersion {
-            expected: M::VERSION,
-            found: header.version,
-        }
-        .into());
-    }
-    let payload_len = usize::from(header.payload_len);
-    if payload_len != M::PAYLOAD_LEN {
-        return Err(DecodeError::WrongLength {
-            expected: M::PAYLOAD_LEN,
-            found: payload_len,
-        }
-        .into());
-    }
+    let header = header_of::<M>(bytes)?;
     let total = header.record_len();
     let payload = bytes.get(HEADER_LEN..total).ok_or(DecodeError::Truncated {
         needed: total,
@@ -51,6 +29,62 @@ where
     reader.finish()?;
     match bytes.len().saturating_sub(total) {
         0 => Ok(message),
+        unread => Err(DecodeError::TrailingBytes { unread }.into()),
+    }
+}
+
+/// The header `bytes` start with, if it is `M`'s: its kind, its layout
+/// version and its payload length, checked in that order.
+fn header_of<M: Message>(bytes: &[u8]) -> Result<Header, DecodeError> {
+    let header = Header::parse(bytes)?;
+    if header.kind != M::KIND {
+        return Err(DecodeError::WrongKind {
+            expected: M::KIND,
+            found: header.kind,
+        });
+    }
+    if header.version != M::VERSION {
+        return Err(DecodeError::UnsupportedVersion {
+            expected: M::VERSION,
+            found: header.version,
+        });
+    }
+    let payload_len = usize::from(header.payload_len);
+    if payload_len != M::PAYLOAD_LEN {
+        return Err(DecodeError::WrongLength {
+            expected: M::PAYLOAD_LEN,
+            found: payload_len,
+        });
+    }
+    Ok(header)
+}
+
+/// Decodes `bytes` as exactly what a signature over `M` covers: `M`'s own
+/// header - which states the whole record's length, signature and all -
+/// then its signed fields, `signed_len` bytes together and no more. `read`
+/// takes the signed fields. For a signer, which holds a record before it
+/// has a signature: what it reads is, byte for byte, what it signs.
+pub(crate) fn decode_signed<M, C, E>(
+    bytes: &[u8],
+    signed_len: usize,
+    read: fn(&mut Reader<'_>) -> Result<C, E>,
+) -> Result<C, E>
+where
+    M: Message,
+    E: From<DecodeError>,
+{
+    header_of::<M>(bytes)?;
+    let fields = bytes
+        .get(HEADER_LEN..signed_len)
+        .ok_or(DecodeError::Truncated {
+            needed: signed_len,
+            available: bytes.len(),
+        })?;
+    let mut reader = Reader::new(fields);
+    let contents = read(&mut reader)?;
+    reader.finish()?;
+    match bytes.len().saturating_sub(signed_len) {
+        0 => Ok(contents),
         unread => Err(DecodeError::TrailingBytes { unread }.into()),
     }
 }
