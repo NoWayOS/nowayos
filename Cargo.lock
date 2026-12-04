@@ -841,6 +841,8 @@ name = "nowayos-signing"
 version = "0.1.0"
 dependencies = [
  "nowayos-ipc",
+ "nowayos-signature",
+ "p256",
  "proptest",
 ]
 

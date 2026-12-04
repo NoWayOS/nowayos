@@ -95,6 +95,12 @@ members = [
     # In QEMU: systems/signature-test.system, ECDSA P-256 checked in a
     # PD, by a test instrument
     "signature-check",
+    # In QEMU: systems/key-test.system, the key PD - ECDSA P-256 signatures
+    # over bytes it hashes itself, by keys only it holds - its interface for
+    # a client PD, and the test instrument that is its client
+    "key-api",
+    "key",
+    "key-test",
     # In QEMU: systems/net-stack-test.system and its counterparts, the
     # network stack PD on smoltcp, and the test instrument standing in
     # for the entropy PD and for a hostile NIC driver
@@ -194,6 +200,8 @@ nowayos-render-eg = { path = "../crates/nowayos-render-eg" }
 nowayos-seed = { path = "../crates/nowayos-seed" }
 nowayos-serial = { path = "../crates/nowayos-serial" }
 nowayos-signature = { path = "../crates/nowayos-signature" }
+# The key PD's calls and its signing (p256's, with RFC 6979 nonces).
+nowayos-signing = { path = "../crates/nowayos-signing" }
 nowayos-time = { path = "../crates/nowayos-time" }
 nowayos-update = { path = "../crates/nowayos-update" }
 nowayos-ui = { path = "../crates/nowayos-ui" }
@@ -238,6 +246,7 @@ nowayos-region = { path = "region" }
 nowayos-restart = { path = "restart" }
 nowayos-update-pd = { path = "update" }
 nowayos-entropy = { path = "entropy" }
+nowayos-key-api = { path = "key-api" }
 nowayos-heap = { path = "heap" }
 nowayos-usb-host = { path = "usb-host" }
 

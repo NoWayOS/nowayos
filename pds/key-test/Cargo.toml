@@ -1,0 +1,25 @@
+[package]
+name = "nowayos-key-test"
+description = "Test instrument for systems/key-test.system: a client of the key PD, which checks the signatures it gets with nowayos-signature, and asks for what it must be refused"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nowayos-key-test"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+# `FrameMemory`: writing bytes into a region.
+nowayos-display.workspace = true
+nowayos-key-api.workspace = true
+nowayos-region.workspace = true
+nowayos-signature.workspace = true
+sel4-microkit.workspace = true
+
+[lints]
+workspace = true

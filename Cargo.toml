@@ -56,10 +56,10 @@ ed25519-dalek = { version = "3.0.0", default-features = false }
 # public-domain X.Org fonts: outside the house list, signed off as interim.
 embedded-graphics = "0.8.2"
 # Apache-2.0 OR MIT - RustCrypto's NIST P-256 curve and ECDSA, for
-# nowayos-signature only. Default features off:
+# nowayos-signature, which only verifies, and nowayos-signing, which signs
+# in a key PD (RFC 6979 nonces: no randomness). Default features off:
 # no `std`, `alloc`, `getrandom`, `pem` or precomputed tables. Its `ecdsa`
-# feature compiles signing (RFC 6979) too - p256 has no verify-only feature -
-# though nowayos-signature only verifies. What it brings: ecdsa,
+# feature compiles both - p256 has no verify-only feature. What it brings: ecdsa,
 # elliptic-curve, primeorder, primefield, crypto-bigint, ff, group, wnaf,
 # sec1, der, const-oid, base16ct, rfc6979, hmac, signature, digest,
 # crypto-common, block-buffer, hybrid-array, typenum, ctutils, cmov, cpubits,

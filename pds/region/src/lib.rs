@@ -37,6 +37,7 @@
 //! | --- | --- | --- |
 //! | `nowayos_rw_region_N_vaddr`, `nowayos_rw_region_N_size` | `perms="rw"` | [`read_write`]`(N)` |
 //! | `nowayos_ro_region_N_vaddr`, `nowayos_ro_region_N_size` | `perms="r"` | [`read_only`]`(N)` |
+//! | `nowayos_key_region_vaddr`, `nowayos_key_region_size` | `perms="rw"`, in a `security` PD and no other | [`key_store`]`()` |
 //!
 //! ```xml
 //! <map mr="input_ring_messages" vaddr="0x4000_0000" perms="r"
@@ -134,6 +135,22 @@ pub fn read_only(index: usize) -> Result<Region<ReadOnly>, RegionError> {
     Region::take(index)
 }
 
+/// Binds the key region: the memory a key PD keeps its private keys in, the
+/// `<map>` whose `setvar_vaddr` and `setvar_size` are
+/// `nowayos_key_region_vaddr` and `nowayos_key_region_size`, with
+/// `perms="rw"`. `tools/check-system` (its rule 17) holds that region to
+/// this PD alone: no other PD maps it, no PD learns its physical address,
+/// nothing prefills it, and the PD that binds it has the role `security`.
+/// The region outlives a restart of its PD, so the PD wipes it when it
+/// starts.
+///
+/// # Errors
+///
+/// As for [`read_write`], without [`RegionError::NoSuchRegion`].
+pub fn key_store() -> Result<Region<ReadWrite>, RegionError> {
+    Region::take_keys()
+}
+
 /// The read-only region that holds the screen's size, by NoWayOS's
 /// convention: the system description prefills it from a file named
 /// `screen-WxH.bin` (`tools/board-system` writes it), and maps it read-only
@@ -207,8 +224,9 @@ mod tests {
     use std::string::ToString;
 
     use super::*;
-    use crate::mapping::testing::{PAGE, TestPage, patch};
+    use crate::mapping::testing::{PAGE, TestPage, patch, patch_keys};
     use crate::mapping::{ControlLayout, MessageLayout, PageLayout, check_fits};
+    use nowayos_display::FrameMemory;
 
     #[test]
     fn binding_follows_the_patched_symbols() {
@@ -328,6 +346,35 @@ mod tests {
             RegionError::NotATime { seconds: 1 }
                 .to_string()
                 .contains("past what a wall-clock time can hold")
+        );
+    }
+
+    #[test]
+    fn the_key_region_is_bound_by_its_own_symbols_and_holds_what_is_stored() {
+        // The key region's symbols are this test's alone.
+        assert_eq!(
+            key_store().err(),
+            Some(RegionError::NotMapped {
+                symbol: "nowayos_key_region_vaddr"
+            })
+        );
+        let page = TestPage::fresh();
+        patch_keys(Some(page), PAGE);
+        let mut keys = key_store().unwrap().into_frame(64).unwrap();
+        assert_eq!(keys.len(), PAGE);
+        assert!(keys.store(32, &[0xa5; 32]));
+        let mut back = [0u8; 64];
+        assert!(keys.load(0, &mut back));
+        assert_eq!(back[..32], [0; 32]);
+        assert_eq!(back[32..], [0xa5; 32]);
+        // Nothing is written past the end.
+        assert!(!keys.store(PAGE - 31, &[1; 32]));
+        // Bound once.
+        assert_eq!(
+            key_store().err(),
+            Some(RegionError::AlreadyTaken {
+                symbol: "nowayos_key_region_vaddr"
+            })
         );
     }
 

@@ -4770,6 +4770,88 @@ class CheckSystemRestart(unittest.TestCase):
         self.assert_fails(self.check(sdf=orphan), "the restart image of 'nobody': no protection_domain has that name")
 
 
+KEYS_SDF = mutated(mutated(SDF,
+    '<memory_region name="control" size="0x1000" />',
+    '<memory_region name="control" size="0x1000" />\n'
+    '    <memory_region name="helper_keys" size="0x1000" />'),
+    '            <program_image path="helper.elf" />',
+    '            <program_image path="helper.elf" />\n'
+    '            <map mr="helper_keys" vaddr="0x6000_0000" perms="rw"\n'
+    '                 setvar_vaddr="nowayos_key_region_vaddr" setvar_size="nowayos_key_region_size" />')
+
+KEYS_GRANTS = mutated(GRANTS, "role helper app", "role helper security") + "map helper helper_keys rw\n"
+
+
+class CheckSystemKeys(unittest.TestCase):
+    """Rule 17: the keys' memory is one security PD's alone."""
+
+    tool = load("check-system")
+
+    def check(self, sdf=KEYS_SDF, grants=KEYS_GRANTS):
+        with tempfile.TemporaryDirectory() as tmp:
+            return run_main(self.tool, ["--sdf", write(tmp, "s.system", sdf),
+                                        "--grants", write(tmp, "s.grants", grants)])
+
+    def assert_fails(self, result, reason):
+        status, _, err = result
+        self.assertEqual(status, 1, err)
+        self.assertIn(reason, err)
+
+    def test_a_key_region_mapped_by_its_security_pd_alone_passes(self):
+        status, out, err = self.check()
+        self.assertEqual(status, 0, err)
+        self.assertIn("description and grants agree", out)
+
+    def test_no_other_pd_maps_the_keys(self):
+        for perms in ("r", "rw"):
+            shared = mutated(KEYS_SDF, '<program_image path="consumer.elf" />',
+                             '<program_image path="consumer.elf" />\n'
+                             f'        <map mr="helper_keys" vaddr="0x6000_0000" perms="{perms}" />')
+            self.assert_fails(self.check(sdf=shared, grants=KEYS_GRANTS + f"map consumer helper_keys {perms}\n"),
+                              "rule 17: memory_region 'helper_keys', the keys of 'helper': 'consumer' maps it too")
+
+    def test_no_pd_learns_the_keys_physical_address(self):
+        for pd in ("helper", "consumer"):
+            known = mutated(KEYS_SDF, f'<program_image path="{pd}.elf" />',
+                            f'<program_image path="{pd}.elf" />\n'
+                            '        <setvar symbol="keys_paddr" region_paddr="helper_keys" />')
+            self.assert_fails(self.check(sdf=known, grants=KEYS_GRANTS + f"paddr {pd} helper_keys\n"),
+                              "the keys of 'helper': a PD learns its physical address")
+
+    def test_the_keys_are_never_prefilled(self):
+        prefilled = mutated(KEYS_SDF, '<memory_region name="helper_keys" size="0x1000" />',
+                            '<memory_region name="helper_keys" prefill_path="keys.bin" />')
+        result = self.check(sdf=prefilled, grants=KEYS_GRANTS.replace("helper_keys rw", "helper_keys r"))
+        self.assert_fails(result, "the keys of 'helper': keys are made on the device, never put in a file")
+
+    def test_only_a_security_pd_holds_keys(self):
+        self.assert_fails(self.check(grants=mutated(KEYS_GRANTS, "role helper security", "role helper app")),
+                          "rule 17: protection_domain 'helper' binds nowayos_key_region_vaddr, the memory a PD "
+                          "keeps its keys in, but its role is 'app': only a 'security' PD holds keys")
+
+    def test_a_key_region_is_read_write_and_binds_both_symbols(self):
+        read_only = mutated(KEYS_SDF, '<map mr="helper_keys" vaddr="0x6000_0000" perms="rw"',
+                            '<map mr="helper_keys" vaddr="0x6000_0000" perms="r"')
+        self.assert_fails(self.check(sdf=read_only, grants=KEYS_GRANTS.replace("helper_keys rw", "helper_keys r")),
+                          "nowayos_key_region_vaddr binds the memory a PD keeps its keys in, so the map must "
+                          "have perms=\"rw\"")
+        half = mutated(KEYS_SDF, 'setvar_size="nowayos_key_region_size"', 'setvar_size="nowayos_rw_region_1_size"')
+        self.assert_fails(self.check(sdf=half), "a key region binds setvar_vaddr=\"nowayos_key_region_vaddr\" "
+                                                "with setvar_size=\"nowayos_key_region_size\"")
+
+    def test_a_pd_has_one_key_region(self):
+        two = mutated(mutated(KEYS_SDF,
+            '<memory_region name="helper_keys" size="0x1000" />',
+            '<memory_region name="helper_keys" size="0x1000" />\n'
+            '    <memory_region name="more_keys" size="0x1000" />'),
+            '            <program_image path="helper.elf" />',
+            '            <program_image path="helper.elf" />\n'
+            '            <map mr="more_keys" vaddr="0x6000_1000" perms="rw"\n'
+            '                 setvar_vaddr="nowayos_key_region_vaddr" setvar_size="nowayos_key_region_size" />')
+        self.assert_fails(self.check(sdf=two, grants=KEYS_GRANTS + "map helper more_keys rw\n"),
+                          "rule 17: protection_domain 'helper' binds nowayos_key_region_vaddr to 2 regions")
+
+
 HEAP_SDF = mutated(mutated(SDF,
     '<memory_region name="control" size="0x1000" />',
     '<memory_region name="control" size="0x1000" />\n'
