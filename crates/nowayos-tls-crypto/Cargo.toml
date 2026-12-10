@@ -17,7 +17,7 @@ p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "ecds
 p384 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 rsa = { version = "=0.9.10", default-features = false, features = ["u64_digit", "sha2"] }
 ed25519-dalek.workspace = true
-x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets", "zeroize"] }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1.8.1", default-features = false }
 
 [dev-dependencies]
