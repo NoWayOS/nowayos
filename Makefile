@@ -77,7 +77,7 @@ include tools/make/system.mk
 
 .DEFAULT_GOAL := help
 
-.PHONY: help fmt lint test doc demo atlases nostd deny sbom secrets fuzz fuzz-skip fuzz-cached kani atlases-check publication-scan update-bundles ci clean
+.PHONY: help fmt lint test rfc-vectors doc demo atlases nostd deny sbom secrets fuzz fuzz-skip fuzz-cached kani atlases-check publication-scan update-bundles ci clean
 
 help:
 	@echo "NoWayOS - make targets"
@@ -88,6 +88,8 @@ help:
 	@echo "  make lint              rustfmt check, then clippy with warnings as errors"
 	@echo "  make test              unit, property, doc and snapshot tests"
 	@echo "                         (NOWAYOS_UPDATE_SNAPSHOTS=1 rewrites golden images)"
+	@echo "  make rfc-vectors       signatures against RFC 6979's own vectors, read from the RFC's text,"
+	@echo "                         which is fetched into build/ once and pinned by its SHA-256"
 	@echo "  make doc               build the API docs, warnings as errors"
 	@echo "  make demo              the demo's scripted session, every frame checked"
 	@echo "                         (NOWAYOS_UPDATE_SNAPSHOTS=1 rewrites its golden images)"
@@ -182,6 +184,20 @@ lint:
 test:
 	$(CARGO) test --workspace --locked
 
+# Signatures against RFC 6979's own test vectors (P-256 with SHA-256). The
+# vectors need the RFC's private key, and no key is ever in this repository,
+# so the test (crates/nowayos-signing/tests/rfc6979.rs, ignored by make test)
+# reads them from the RFC's text: tools/rfc-text fetches it from the RFC
+# Editor into the build folder, once, and takes it only with this SHA-256.
+# Not a step of make ci, which runs offline: run it when nowayos-signing or
+# p256 changes.
+RFC6979_SHA256 := 456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701
+RFC6979_TEXT := $(CURDIR)/build/rfc/rfc6979.txt
+rfc-vectors:
+	python3 tools/rfc-text --rfc 6979 --sha256 $(RFC6979_SHA256) --out $(RFC6979_TEXT)
+	NOWAYOS_RFC6979=$(RFC6979_TEXT) $(CARGO) test --locked -p nowayos-signing --test rfc6979 -- --ignored
+	@echo "rfc-vectors: PASS - signatures match RFC 6979's P-256 vectors with SHA-256"
+
 doc:
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --workspace --no-deps --locked
 
@@ -202,7 +218,7 @@ atlases:
 clean:
 	$(CARGO) clean
 else
-fmt lint test doc demo atlases clean:
+fmt lint test rfc-vectors doc demo atlases clean:
 	$(IN_CONTAINER) make $@ CARGO=cargo $(if $(NOWAYOS_UPDATE_SNAPSHOTS),NOWAYOS_UPDATE_SNAPSHOTS=$(NOWAYOS_UPDATE_SNAPSHOTS))
 endif
 

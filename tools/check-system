@@ -103,7 +103,9 @@ The check fails (exit 1) unless all of these hold:
    nowayos-restart's nowayos_restart_image_vaddr binds a read-only map, with
    nowayos_restart_image_size (rule 13 says of what). nowayos-heap's
    nowayos_heap_region_vaddr binds a read-write map of memory that is not a
-   device's, with nowayos_heap_region_size (rule 16 says of what).
+   device's, with nowayos_heap_region_size (rule 16 says of what), and
+   nowayos-region's nowayos_key_region_vaddr likewise, with
+   nowayos_key_region_size (rule 17).
 5. The description uses only elements and attributes this checker models.
    Anything else (virtual machines, extra CSpace capabilities, ...) fails, so that a new kind of capability is
    never passed unchecked: extend this checker and the grants format first.
@@ -224,6 +226,13 @@ The check fails (exit 1) unless all of these hold:
     alone, as a static arena in its image would be - no other PD maps it,
     it is not prefilled, and the PD binds no second one.
 
+17. The keys' memory (nowayos-region's key_store): the region a PD binds
+    nowayos_key_region_vaddr to holds private keys, so it is that PD's
+    alone - no other PD maps it, no PD learns its physical address (a
+    device could then be pointed at it), it is not prefilled (a key in a
+    file is a secret in the build), the PD binds no second one - and the
+    PD has the role `security`.
+
 Exit status: 0 all checks pass; 1 a check failed; 2 usage or input error.
 Python 3.11 or later, standard library only.
 """
@@ -308,6 +317,9 @@ RESTART_VADDR = "nowayos_restart_image_vaddr"
 RESTART_SIZE = "nowayos_restart_image_size"
 HEAP_VADDR = "nowayos_heap_region_vaddr"
 HEAP_SIZE = "nowayos_heap_region_size"
+KEY_VADDR = "nowayos_key_region_vaddr"
+KEY_SIZE = "nowayos_key_region_size"
+KEY_ROLE = "security"
 RESTART_PREFILL = re.compile(r"^restart-([A-Za-z_][A-Za-z0-9_]*)\.bin$")
 # A prefill file named with this prefix is a test-only stand-in (rule 12).
 TEST_PREFILL = "test-"
@@ -554,6 +566,7 @@ class Model:
         self.prefills = {}       # region -> the file it is prefilled from (rule 11's reads_prefill)
         self.bound = {}          # pd -> [(setvar_vaddr symbol, region, "r" | "rw")] (rule 11's reads_prefill)
         self.device_facts = {}   # region -> the device whose facts it is prefilled with (rule 12)
+        self.key_regions = {}    # pd -> [regions it binds nowayos_key_region_vaddr to] (rule 17)
 
 
 def read_sdf(path, board):
@@ -772,6 +785,8 @@ def read_sdf(path, board):
             restart_maps.setdefault(pd, []).append(region)
         elif bound and bound[0] == "heap":
             heap_maps.setdefault(pd, []).append(region)
+        elif bound and bound[0] == "keys":
+            model.key_regions.setdefault(pd, []).append(region)
 
     def check_irq(element, pd, where):
         unsupported(element, f"{where} irq", IRQ_ATTRS)
@@ -862,6 +877,22 @@ def read_sdf(path, board):
             for holder in sorted(holder for holder, maps in model.maps.items() if region in maps):
                 if holder != pd:
                     problems.append(f"{where}: {holder!r} maps it too, but a heap is its PD's alone")
+
+    for pd, bound_regions in sorted(model.key_regions.items()):
+        if len(bound_regions) > 1:
+            problems.append(f"rule 17: protection_domain {pd!r} binds {KEY_VADDR} to {len(bound_regions)} "
+                            f"regions ({', '.join(sorted(bound_regions))}): a PD has one key region")
+        for region in bound_regions:
+            where = f"rule 17: memory_region {region!r}, the keys of {pd!r}"
+            if region in prefilled:
+                problems.append(f"{where}: keys are made on the device, never put in a file, so it is "
+                                f"not prefilled")
+            if region in model.dma_regions:
+                problems.append(f"{where}: a PD learns its physical address, so a device could be pointed "
+                                f"at the keys")
+            for holder in sorted(holder for holder, maps in model.maps.items() if region in maps):
+                if holder != pd:
+                    problems.append(f"{where}: {holder!r} maps it too, but the keys' memory is their PD's alone")
 
     for region, name in sorted(model.device_facts.items()):
         where = f"rule 12: memory_region {region!r}, the facts of device {name!r}"
@@ -957,6 +988,15 @@ def check_symbols(element, where, perms, device, problems):
             problems.append(f"rule 4: {where}: {HEAP_VADDR} binds a heap's arena, so the map must have "
                             f"perms=\"rw\" and not be a device's")
         return "heap", None
+    if KEY_VADDR in (vaddr, size) or KEY_SIZE in (vaddr, size):
+        # nowayos-region's key region: read-write, never a device.
+        if (vaddr, size) != (KEY_VADDR, KEY_SIZE):
+            problems.append(f"rule 4: {where}: a key region binds setvar_vaddr=\"{KEY_VADDR}\" "
+                            f"with setvar_size=\"{KEY_SIZE}\"")
+        if perms != "rw" or device is not None:
+            problems.append(f"rule 4: {where}: {KEY_VADDR} binds the memory a PD keeps its keys in, so "
+                            f"the map must have perms=\"rw\" and not be a device's")
+        return "keys", None
     for symbol, part in ((vaddr, "vaddr"), (size, "size")):
         match = symbol_kind(symbol)
         if symbol and symbol.startswith("nowayos_") and (not match or match.group(3) != part):
@@ -1275,6 +1315,10 @@ def role_problems(granted, meta, model, rules):
             problems.append(f"rule 11: role {pd} {role} names no protection domain of the description")
         elif role not in rules["roles"]:
             problems.append(f"rule 11: {pd!r} has role {role!r}, which is not one of {rules['roles']}")
+    for pd in sorted(model.key_regions):
+        if roles.get(pd) != KEY_ROLE:
+            problems.append(f"rule 17: protection_domain {pd!r} binds {KEY_VADDR}, the memory a PD keeps "
+                            f"its keys in, but its role is {roles.get(pd)!r}: only a {KEY_ROLE!r} PD holds keys")
     def holders(fact):
         """(holder, other) for each PD a grant is held by: both ends of a
         channel; the PD of an smc grant, which has no other end."""

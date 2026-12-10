@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    In QEMU: the key PD signs, for one client, the bytes it reads and hashes
+    itself from that client's region - ECDSA over P-256 with SHA-256 - with
+    keys only it holds.
+
+        entropy   the entropy PD (200), as in entropy-test: alone holds
+                  virtio-rng, and seeds the key PD over a one-way ring
+        key       the key PD (150): keys its generator from one seed, makes
+                  two keys and forgets the generator; keeps the keys in the
+                  key region, which no other PD maps; and answers its client
+                  by protected procedure call. Its program grants the client
+                  key 0 and not key 1
+        key_test  a test PD (100) in a client's place: it writes a message
+                  into its region, checks the signature the key PD returns
+                  with nowayos-signature, and asks for what it must be
+                  refused
+
+    The bytes to sign: read-write in the client, read-only in the key PD.
+    The key region: bound in the key PD by nowayos_key_region_vaddr, so
+    tools/check-system holds it to that PD alone. The key PD runs above its
+    client, as a protected procedure call must go to a strictly higher
+    priority, and below the entropy PD, which seeds it; it notifies no PD
+    but the entropy PD, and its client cannot notify it. Every grant is
+    listed in key-test.grants (checked by tools/check-system).
+-->
+<system>
+    <memory_region name="rng_regs" size="@rng" phys_addr="@rng" />
+    <memory_region name="rng_requests" size="0x1000" />
+    <memory_region name="seed_ring" size="0x1000" />
+    <memory_region name="seed_ring_control" size="0x1000" />
+    <memory_region name="keys" size="0x1000" />
+    <memory_region name="to_sign" size="0x1000" />
+
+    <protection_domain name="entropy" priority="200" stack_size="0x10000">
+        <program_image path="nowayos-entropy-source.elf" />
+        <map mr="rng_regs" vaddr="0x200_0000" perms="rw" cached="false"
+             setvar_vaddr="nowayos_device_0_vaddr" setvar_size="nowayos_device_0_size" />
+        <map mr="rng_requests" vaddr="0x300_0000" perms="rw" cached="false"
+             setvar_vaddr="nowayos_dma_0_vaddr" setvar_size="nowayos_dma_0_size" />
+        <setvar symbol="nowayos_dma_0_paddr" region_paddr="rng_requests" />
+        <map mr="seed_ring" vaddr="0x4000_0000" perms="rw"
+             setvar_vaddr="nowayos_rw_region_0_vaddr" setvar_size="nowayos_rw_region_0_size" />
+        <map mr="seed_ring_control" vaddr="0x4000_1000" perms="r"
+             setvar_vaddr="nowayos_ro_region_0_vaddr" setvar_size="nowayos_ro_region_0_size" />
+        <irq irq="@rng[0]" id="8" trigger="@rng" />
+    </protection_domain>
+
+    <protection_domain name="key" priority="150" stack_size="0x10000">
+        <program_image path="nowayos-key.elf" />
+        <map mr="seed_ring_control" vaddr="0x4000_0000" perms="rw"
+             setvar_vaddr="nowayos_rw_region_0_vaddr" setvar_size="nowayos_rw_region_0_size" />
+        <map mr="seed_ring" vaddr="0x4000_1000" perms="r"
+             setvar_vaddr="nowayos_ro_region_0_vaddr" setvar_size="nowayos_ro_region_0_size" />
+        <map mr="keys" vaddr="0x4000_2000" perms="rw"
+             setvar_vaddr="nowayos_key_region_vaddr" setvar_size="nowayos_key_region_size" />
+        <map mr="to_sign" vaddr="0x4000_3000" perms="r"
+             setvar_vaddr="nowayos_ro_region_1_vaddr" setvar_size="nowayos_ro_region_1_size" />
+    </protection_domain>
+
+    <protection_domain name="key_test" priority="100" stack_size="0x10000">
+        <program_image path="nowayos-key-test.elf" />
+        <map mr="to_sign" vaddr="0x4000_0000" perms="rw"
+             setvar_vaddr="nowayos_rw_region_0_vaddr" setvar_size="nowayos_rw_region_0_size" />
+    </protection_domain>
+
+    <!-- The entropy PD notifies the key PD when a seed waits; the key PD
+         notifies it when it has taken one. -->
+    <channel>
+        <end pd="entropy" id="0" />
+        <end pd="key" id="0" />
+    </channel>
+    <!-- key_test calls the key PD; neither notifies. -->
+    <channel>
+        <end pd="key_test" id="0" pp="true" notify="false" />
+        <end pd="key" id="1" notify="false" />
+    </channel>
+</system>

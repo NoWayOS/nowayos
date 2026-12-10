@@ -1171,6 +1171,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "nowayos-key"
+version = "0.1.0"
+dependencies = [
+ "nowayos-bounded",
+ "nowayos-display",
+ "nowayos-entropy",
+ "nowayos-region",
+ "nowayos-seed",
+ "nowayos-signing",
+ "sel4-microkit",
+]
+
+[[package]]
+name = "nowayos-key-api"
+version = "0.1.0"
+dependencies = [
+ "nowayos-signing",
+ "sel4-microkit",
+]
+
+[[package]]
+name = "nowayos-key-test"
+version = "0.1.0"
+dependencies = [
+ "nowayos-display",
+ "nowayos-key-api",
+ "nowayos-region",
+ "nowayos-signature",
+ "sel4-microkit",
+]
+
+[[package]]
 name = "nowayos-net"
 version = "0.1.0"
 
@@ -1388,6 +1420,15 @@ dependencies = [
  "nowayos-hw",
  "nowayos-signature",
  "sel4-microkit",
+]
+
+[[package]]
+name = "nowayos-signing"
+version = "0.1.0"
+dependencies = [
+ "nowayos-ipc",
+ "nowayos-signature",
+ "p256",
 ]
 
 [[package]]
